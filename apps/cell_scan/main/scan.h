@@ -47,7 +47,22 @@ int scan_init(void);
 /* The band of a downlink frequency (the common one when bands overlap), 0 if none. */
 int scan_band(int32_t khz);
 
+/* Received power at khz: tune, then average/peak the wideband power (DC removed) of n 16 MS/s captures, in dBFS
+ * (0 = full scale). Proof the RF/ADC path works, independent of any cell. Returns captures that succeeded (0 =
+ * untunable or no capture); *avg_out and *peak_out set when the return is > 0. Runs on the scan task. */
+int scan_power(int32_t khz, int n, float *avg_out, float *peak_out);
+
 /* The crystal: the strongest cell's offset measured again (4 subframes); 0 and *ppb, or -1 (no cell with a MIB). */
 int scan_xtal_measure(const struct cell *cells, int n, int32_t *ppb, int *which);
 void scan_print(const struct cell *c, int n);
+
+/* Front-end hooks (weak no-ops in scan.c; a UI such as apps/aipi_scan overrides them). All run on the scan's task.
+ * stop: true asks a running scan or lock to stop (as a console key does). progress: before each raster point,
+ * done of total points, cells so far. cell: a cell just found or refined. lock: once per lock round; c NULL = no
+ * cell, image = an image of a cell 16-48 MHz away. selftest: the result line's numbers. */
+bool scan_hook_stop(void);
+void scan_hook_progress(int32_t khz, int done, int total, int cells);
+void scan_hook_cell(const struct cell *c);
+void scan_hook_lock(int32_t khz, const struct cell *c, bool image);
+void scan_hook_selftest(int cases, int bad, int phantoms, int search_ms, int ident_ms);
 #endif

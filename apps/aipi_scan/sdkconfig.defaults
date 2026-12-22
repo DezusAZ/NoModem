@@ -1,0 +1,23 @@
+# aipi_scan: cell_scan's settings (one factory image, NVS for the crystal and the UI settings, dio flash).
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+# CONFIG_ESPTOOLPY_FLASHMODE_QIO is not set
+# The real flash is 16 MB (upstream's 4 MB image leaves room for a SPIFFS survey log: see partitions.csv).
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+# CONFIG_ESPTOOLPY_FLASHSIZE_4MB is not set
+CONFIG_LTE_PHY_ANY_CELL=y
+# Interrupt handlers of the LCD's SPI and the LED's RMT in flash, not IRAM: the radio needs the internal RAM.
+# CONFIG_SPI_MASTER_ISR_IN_IRAM is not set
+# CONFIG_RMT_TX_ISR_HANDLER_IN_IRAM is not set
+# CONFIG_RMT_RX_ISR_HANDLER_IN_IRAM is not set
+# CONFIG_RMT_ENCODER_FUNC_IN_IRAM is not set
+# The 8 MB octal PSRAM (ESP32-S3R8), for the UI only: nothing goes there unless asked (USE_CAPS_ALLOC), so the
+# radio's buffers stay in internal RAM. The UI's state (EXT_RAM_BSS_ATTR) and its task stacks live there.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_SPIRAM_USE_CAPS_ALLOC=y
+CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
+CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM=y
+# CONFIG_SPIRAM_MEMTEST is not set

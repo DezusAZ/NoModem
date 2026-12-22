@@ -32,6 +32,7 @@ static const float raster_half_hz = 50000.0f;
 static const struct { uint8_t band; uint16_t lo, hi; } bands[] = {
 	{3, 18050, 18800}, {2, 19300, 19900}, {25, 19300, 19950}, {70, 19950, 20200}, {1, 21100, 21700},
 	{4, 21100, 21550}, {66, 21100, 22000}, {23, 21800, 22000}, {30, 23500, 23600}, {7, 26200, 26900},
+	{41, 24960, 26200}, /* B41/n41 TDD 2496-2690 (2620-2690 overlaps B7 FDD above); best-heard by the WiFi radio */
 };
 
 int scan_band(int32_t khz)
@@ -66,6 +67,38 @@ static float hz_of(int32_t khz) { return (float)khz * 1000.0f; }
 static int32_t ppb_for(int32_t ppb, float cfo_hz, int32_t khz)
 {
 	return ppb - (int32_t)lroundf(cfo_hz * 1e9f / hz_of(khz));
+}
+
+/* Wideband received power at khz, averaged and peak over n captures, in dBFS (0 = full scale). Captures raw I/Q
+ * and computes mean power with the DC term removed, exactly as the `diag` burst line does -- this is proof the
+ * antenna/RF/ADC chain delivers energy, which the self-test (synthetic samples) never exercises. */
+int scan_power(int32_t khz, int n, float *avg_out, float *peak_out)
+{
+	if (tune_khz(khz) != 0) return 0;
+	if (n < 1) n = 1;
+	double sum = 0;
+	float peak = -200.0f;
+	int ok = 0;
+	for (int c = 0; c < n; c++) {
+		struct esp_sdr_rx_burst b;
+		uint64_t t0;
+		const uint64_t at = sdr_cycles64() + 2U * cyc_ms;
+		if (esp_sdr_rx_capture_at(ESP_SDR_RATE_16MSPS, burst_n, &b, at, 3000, &t0) != 0) continue;
+		int64_t si = 0, sq = 0, ss = 0;
+		for (size_t k = 0; k < b.count; k++) {
+			const int i = esp_sdr_rx_i(b.words[k]), q = esp_sdr_rx_q(b.words[k]);
+			si += i, sq += q, ss += (int64_t)i * i + (int64_t)q * q;
+		}
+		const float nn = (float)b.count, mi = (float)si / nn, mq = (float)sq / nn;
+		const float db = 10.0f * log10f(((float)ss / nn - mi * mi - mq * mq) / 262144.0f + 1e-12f);
+		sum += db;
+		if (db > peak) peak = db;
+		ok++;
+	}
+	if (!ok) return 0;
+	if (avg_out) *avg_out = (float)(sum / ok);
+	if (peak_out) *peak_out = peak;
+	return ok;
 }
 
 /* The cells of one burst (each root over CS_PSS_MIN, identified by its SSS) into found (by PCI, the best kept). */
@@ -259,6 +292,15 @@ out:
 	(void)esp_sdr_set_freq_corr_ppb(ppb_was);
 }
 
+__attribute__((weak)) bool scan_hook_stop(void) { return false; }
+__attribute__((weak)) void scan_hook_progress(int32_t khz, int done, int total, int cells) { (void)khz, (void)done, (void)total, (void)cells; }
+__attribute__((weak)) void scan_hook_cell(const struct cell *c) { (void)c; }
+__attribute__((weak)) void scan_hook_lock(int32_t khz, const struct cell *c, bool image) { (void)khz, (void)c, (void)image; }
+__attribute__((weak)) void scan_hook_selftest(int cases, int bad, int phantoms, int search_ms, int ident_ms)
+{
+	(void)cases, (void)bad, (void)phantoms, (void)search_ms, (void)ident_ms;
+}
+
 static int by_khz(const void *a, const void *b)
 {
 	const struct cell *x = a, *y = b;
@@ -271,7 +313,7 @@ static bool scan_stop(int32_t khz, int n, int max)
 	if (n >= max)
 		P("scan: the cell table is full (%d cells): stopped at %ld.%ld MHz\n", max, (long)(khz / 1000),
 		  (long)(khz % 1000 / 100));
-	else if (sdr_console_getc() >= 0)
+	else if (sdr_console_getc() >= 0 || scan_hook_stop())
 		P("scan: stopped at %ld.%ld MHz (key pressed)\n", (long)(khz / 1000), (long)(khz % 1000 / 100));
 	else
 		return false;
@@ -283,6 +325,8 @@ int scan_run(const int32_t (*ranges)[2], int nranges, int shifts, struct cell *o
 	const int64_t t = esp_timer_get_time();
 	int n = 0, points = 0, unreachable = 0, uncaptured = 0;
 	bool stopped = false;
+	int total = 0;
+	for (int r = 0; r < nranges; r++) total += (ranges[r][1] - ranges[r][0]) / 100 + 1;
 	while (sdr_console_getc() >= 0) { /* what is left of the command line */
 	}
 	for (int r = 0; r < nranges && !stopped; r++) {
@@ -290,6 +334,7 @@ int scan_run(const int32_t (*ranges)[2], int nranges, int shifts, struct cell *o
 		  (long)(ranges[r][1] / 1000), (long)(ranges[r][1] % 1000 / 100));
 		for (int32_t khz = ranges[r][0]; khz <= ranges[r][1]; khz += 100, points++) {
 			if ((stopped = scan_stop(khz, n, max))) break;
+			scan_hook_progress(khz, points, total, n);
 			if (tune_khz(khz) != 0) {
 				unreachable++;
 				continue;
@@ -309,6 +354,7 @@ int scan_run(const int32_t (*ranges)[2], int nranges, int shifts, struct cell *o
 				if (found[i].weak && !found[i].nprb) continue; /* not confirmed by a MIB */
 				const bool again = j < n;
 				out[j] = found[i];
+				scan_hook_cell(&found[i]);
 				P("scan: cell at %ld.%ld MHz PCI %d%s\n", (long)(khz / 1000), (long)(khz % 1000 / 100),
 				  found[i].pci, found[i].nprb ? "" : " (no MIB)");
 				if (found[i].xtal_ok && labs(found[i].ppb) <= SCAN_XTAL_MAX_PPB && shifts > 3) { /* the crystal is known now: a narrower search */
@@ -322,6 +368,7 @@ int scan_run(const int32_t (*ranges)[2], int nranges, int shifts, struct cell *o
 		}
 	}
 	qsort(out, (size_t)n, sizeof(*out), by_khz);
+	scan_hook_progress(0, total, total, n);
 	P("scan: %d points (%d not tunable), %d cells, %.0f s\n", points, unreachable, n,
 	  (double)(esp_timer_get_time() - t) / 1e6);
 	if (uncaptured) P("scan: %d points not searched: the radio returned no capture there\n", uncaptured);
@@ -369,7 +416,7 @@ void scan_lock(int32_t khz, int pci, int shifts)
 	P("lock: %ld.%ld MHz, a line about every second; any key stops\n", (long)(khz / 1000), (long)(khz % 1000 / 100));
 	while (sdr_console_getc() >= 0) {
 	}
-	for (int s = 0; s < 600 && sdr_console_getc() < 0; s++) {
+	for (int s = 0; s < 600 && sdr_console_getc() < 0 && !scan_hook_stop(); s++) {
 		const int64_t t = esp_timer_get_time();
 		struct cell f[6];
 		const int n = pss_round(shifts, f, 6);
@@ -378,8 +425,10 @@ void scan_lock(int32_t khz, int pci, int shifts)
 			if ((pci < 0 || f[i].pci == pci) && (b < 0 || f[i].signal_db > f[b].signal_db)) b = i;
 		if (b < 0) {
 			P("lock: no cell%s\n", pci < 0 ? "" : " with this PCI");
+			scan_hook_lock(khz, NULL, false);
 		} else if (!real_cell(&f[b])) {
 			P("lock: PCI %3d here is an image of a cell 16, 32 or 48 MHz away\n", f[b].pci);
+			scan_hook_lock(khz, &f[b], true);
 		} else {
 			char bar[21];
 			const int k = (int)fmaxf(0.0f, fminf(20.0f, f[b].snr_db));
@@ -388,6 +437,8 @@ void scan_lock(int32_t khz, int pci, int shifts)
 			bar[20] = 0;
 			P("lock: PCI %3d signal %6.1f dB (relative) SNR %5.1f dB [%s] offset %+6.0f Hz\n", f[b].pci,
 			  f[b].signal_db, f[b].snr_db, bar, f[b].cfo_hz);
+			f[b].khz = khz;
+			scan_hook_lock(khz, &f[b], false);
 		}
 		const int64_t left = 1000000 - (esp_timer_get_time() - t);
 		if (left > 0) sdr_sleep_us((uint32_t)left);
@@ -495,4 +546,5 @@ void scan_selftest(void)
 	}
 	P("selftest: %d cells, %d wrong; noise only: %d phantoms of 10; per burst: search %lld ms, identify %lld ms\n",
 	  cases, bad, phantoms, (long long)(search_us / cases / 1000), (long long)(ident_us / cases / 1000));
+	scan_hook_selftest(cases, bad, phantoms, (int)(search_us / cases / 1000), (int)(ident_us / cases / 1000));
 }

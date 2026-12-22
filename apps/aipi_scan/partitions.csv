@@ -1,0 +1,7 @@
+# AIPI Lite: 16 MB flash. The app fills the first 4 MB; a 2 MB SPIFFS holds the survey log. Nothing is written to
+# flash while the radio is capturing (the log is saved between scans).
+# Name,   Type, SubType, Offset,   Size
+nvs,      data, nvs,     0x9000,   0x6000,
+phy_init, data, phy,     0xf000,   0x1000,
+factory,  app,  factory, 0x10000,  0x3F0000,
+storage,  data, spiffs,  0x400000, 0x200000,

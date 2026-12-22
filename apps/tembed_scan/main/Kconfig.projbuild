@@ -1,0 +1,7 @@
+menu "aipi_scan"
+    config CELL_SCAN_RX_ONLY
+        bool
+        default y
+        help
+            Marks a receive-only image (same marker as cell_scan).
+endmenu
