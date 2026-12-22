@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* The screen and the two buttons (core 0, low priority: the PHY worker on core 0 always comes first).
- * Right short = next, right long = previous, left short = select, left long = back, left held 3 s = power off.
+ * Encoder: turn = move, press = select; side key = back, held 3 s = power off.
  * While a scan or self-test runs any button stops it. */
 #include <math.h>
 #include <stddef.h>
@@ -293,7 +293,7 @@ static void draw_menu(void)
 		gfx_fill(0, FOOT_Y, LCD_W, LCD_H - FOOT_Y, C_RED);
 		gfx_center(FOOT_Y + 1, s_msg, C_WHITE, false);
 	} else {
-		footer("R next   L select");
+		footer("turn: move   press: select");
 	}
 }
 
@@ -307,7 +307,7 @@ static void draw_bands(void)
 		items[i] = txt[i];
 	}
 	list(S_BANDS, items, s_nbands);
-	footer("R next L scan hold=bk");
+	footer("turn: move  press: scan  key: back");
 }
 
 static void draw_job(void)
@@ -328,7 +328,7 @@ static void draw_job(void)
 		gfx_printf(6, y, s_v.st_phantoms ? C_RED : C_WHITE, false, "phantom %d/10", s_v.st_phantoms), y += 11;
 		gfx_printf(6, y, C_WHITE, false, "search  %d ms", s_v.st_search_ms), y += 11;
 		gfx_printf(6, y, C_WHITE, false, "ident   %d ms", s_v.st_ident_ms);
-		footer("L or R: back");
+		footer("press or key: back");
 		return;
 	}
 	/* a scan */
@@ -351,7 +351,7 @@ static void draw_results(void)
 	if (s_v.nres < 0) {
 		gfx_center(52, "No scan yet", C_GREY, true);
 		gfx_center(74, "Scan a band first", C_GREY, false);
-		footer("L or R: menu");
+		footer("press or key: menu");
 		return;
 	}
 	if (s_v.nres == 0) {
@@ -359,7 +359,7 @@ static void draw_results(void)
 		gfx_printf(6, 58, C_GREY, false, "%s in %d s", s_v.stopped ? "stopped" : "scan done", s_v.scan_s);
 		gfx_text(6, 76, "Try: a window, other", C_GREY, false);
 		gfx_text(6, 88, "bands, or Full scan", C_GREY, false);
-		footer("L or R: menu");
+		footer("press or key: menu");
 		return;
 	}
 	gfx_printf(2, TOP, C_ACCENT, true, "%d cells  %s%d s", s_v.nres, s_v.stopped ? "stop " : "", s_v.scan_s);
@@ -381,7 +381,7 @@ static void draw_results(void)
 		const int span = FOOT_Y - top0, h = span * rows / s_v.nres;
 		gfx_fill(LCD_W - 2, top0 + (span - h) * *top / (s_v.nres - rows), 2, h, C_GREY);
 	}
-	footer("R next L open hold=bk");
+	footer("turn: move  press: open  key: back");
 }
 
 static void draw_detail(void)
@@ -404,7 +404,7 @@ static void draw_detail(void)
 		LINE("cell %u%s", c->si.cell_id, c->si.barred ? " barred" : "");
 	}
 #undef LINE
-	footer("L open  hold=back");
+	footer("press: open   key: back");
 }
 
 static void draw_lock(void)
@@ -451,7 +451,7 @@ static void draw_settings(void)
 	snprintf(t[3], sizeof(t[3]), "Crystal %s", s_v.xtal_stored ? "clr" : "-");
 	const char *items[] = {t[0], t[1], t[2], t[3], "Device info", "Back"};
 	list(S_SETTINGS, items, 6);
-	footer("R next  L change");
+	footer("turn: move   press: change");
 }
 
 static int next_step(const int *steps, int n, int cur)
@@ -535,7 +535,7 @@ static void draw_survey(void)
 	snprintf(t[2], sizeof(t[2]), "View log (%d)", s_v.log_rows);
 	const char *items[] = {t[0], t[1], t[2], "Clear log", "Back"};
 	list(S_SURVEY, items, 5);
-	footer(s_v.log_ok ? "R next   L select" : "no log storage!");
+	footer(s_v.log_ok ? "turn: move   press: select" : "no log storage!");
 }
 
 static void draw_log(void)
@@ -548,7 +548,7 @@ static void draw_log(void)
 	gfx_printf(6, y, C_WHITE, false, "point: %d", s_v.point), y += 16;
 	gfx_text(6, y, "Export over USB:", C_GREY, false), y += 11;
 	gfx_text(6, y, "type  log dump", C_ACCENT, false);
-	footer("hold L: back");
+	footer("key: back");
 }
 
 /* Live RF power meter: proof the receive chain works. dBFS moves with real RF (point it at WiFi 2437). */
@@ -580,7 +580,7 @@ static void draw_meter(void)
 
 	if (ok) gfx_printf(2, by + bh + 4, C_WHITE, false, "peak %.0f  hold %.0f", pk, s_meter_hold);
 	else gfx_text(2, by + bh + 4, "no capture", C_RED, false);
-	footer("R: band   hold L: back");
+	footer("turn: band   key: back");
 }
 
 static void draw_splash(void)
@@ -591,8 +591,8 @@ static void draw_splash(void)
 	gfx_center(58, "receive only", C_GREY, false);
 	gfx_center(80, s_v.start_rc == -1 ? "radio starting..." : s_v.start_rc == 0 ? "ready" : "RADIO FAILED",
 		   s_v.start_rc != 0 && s_v.start_rc != -1 ? C_RED : C_GREY, false);
-	gfx_center(102, "R: next   L: select", C_GREY, false);
-	gfx_center(114, "hold L: back / off", C_GREY, false);
+	gfx_center(102, "turn: move   press: select", C_GREY, false);
+	gfx_center(114, "key: back   hold: off", C_GREY, false);
 }
 
 /* ---- events ---- */

@@ -19,6 +19,23 @@
 > T-Embed CC1101. The original project's README is kept at
 > [`docs/nomodem-original-readme.md`](docs/nomodem-original-readme.md).
 
+## Quick flash (prebuilt firmware)
+
+Don't want to install the toolchain? Grab a ready-to-flash image from the
+[**Releases**](../../releases) page and write it with [esptool](https://github.com/espressif/esptool)
+(`pip install esptool`). One command, flashed at offset `0x0`:
+
+```sh
+# AIPI Lite
+python -m esptool --chip esp32s3 -p /dev/ttyACM0 write-flash 0x0 aipi_scan-merged.bin
+
+# LilyGo T-Embed CC1101
+python -m esptool --chip esp32s3 -p /dev/ttyACM0 write-flash 0x0 tembed_scan-merged.bin
+```
+
+Each `-merged.bin` already contains the bootloader, partition table, and app. The port is usually
+`/dev/ttyACM0` on Linux or a `COMx` on Windows. To build from source instead, see the sections below.
+
 ## What this fork adds
 
 The original NoModem is driven by typed commands over USB. This fork puts the whole scanner **on the AIPI
@@ -88,6 +105,42 @@ First time, or to start clean: `idf.py -p /dev/ttyACM0 erase-flash` before the f
 The board boots straight into the menu. Pick **Signal meter** and point it at Wi-Fi (2437 MHz) to confirm
 it's receiving, then try **Full scan** — near a window or outdoors, aimed at the high bands (the radio only
 reaches ~1840–2780 MHz, so it hears high-band LTE like B1/B2/B7, not low-band 700/800 MHz towers).
+
+## Also runs on: LilyGo T-Embed CC1101
+
+The same handheld scanner is ported to the **LilyGo T-Embed CC1101** (`apps/tembed_scan`). It's a nicer
+platform for this in one important way: its ESP32-S3 is a **WROOM-1U**, so the radio NoModem uses is on an
+**external (U.FL) antenna** instead of a PCB trace — which the original NoModem notes is what lets you hear
+more towers.
+
+What's different from the AIPI build:
+
+- **320×170 colour LCD** (ST7789) — more room, so the cell list and meter aren't cramped.
+- **Rotary encoder + side button** instead of two buttons.
+- **Real battery gauge** over I²C (fuel gauge + charger), not an ADC estimate.
+- Everything else — the menu, scanning, site survey, signal meter, logging — is identical.
+
+### Controls (T-Embed)
+
+- **Turn the encoder** — move through a list
+- **Press the encoder** — select / open
+- **Side button** — back
+- **Hold** — power off
+
+### Build & flash (T-Embed)
+
+```sh
+. /path/to/esp-idf/export.sh
+cd apps/tembed_scan
+idf.py set-target esp32s3        # picks up the T-Embed's 16 MB flash + octal PSRAM
+idf.py build
+idf.py -p /dev/ttyACM0 flash monitor
+```
+
+> **Reality check:** the T-Embed runs the exact same receiver as the AIPI, so whether it *finds* a cell
+> still depends on a reachable high-band tower and a decent antenna — put it near a window or outdoors. The
+> external-antenna connector gives it the best chance, but it can't reach the low-band (700/800 MHz) towers
+> that the ESP32's radio simply can't tune.
 
 ## Credit & licence
 
